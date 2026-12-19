@@ -1,5 +1,14 @@
 # Technical Design: Synchronization Engine
 
+## Contents
+
+- [1. Overview & Synchronization Philosophy](#1-overview--synchronization-philosophy)
+- [2. Game Engine Interception](#2-game-engine-interception-srcmultiplayersyncgame_hooksjs)
+- [3. Recursion & Infinite Echo Prevention](#3-recursion--infinite-echo-prevention)
+- [4. World State Bootstrap & Resync](#4-world-state-bootstrap--resync)
+- [5. Hub Goals & Upgrade Synchronization](#5-hub-goals--upgrade-synchronization)
+- [6. Background World Checksum & Spatial Region Self-Healing](#6-background-world-checksum--spatial-region-self-healing)
+
 ## 1. Overview & Synchronization Philosophy
 
 **shapez.io** is an entity-component-system (ECS) factory automation game. Hundreds of thousands of items (shapes and color fluids) travel continuously along conveyor belts, underground belts, splitters, balancers, painters, and wires.

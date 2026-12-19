@@ -1,5 +1,13 @@
 # Technical Design: Architecture & Process Model
 
+## Contents
+
+- [1. Overview](#1-overview)
+- [2. Process Responsibilities](#2-process-responsibilities)
+- [3. The ASAR Patching Mechanism](#3-the-asar-patching-mechanism)
+- [4. Steamworks Unlocking & Lifecycle](#4-steamworks-unlocking--lifecycle)
+- [5. Modular Source Architecture & Bundling Pipeline](#5-modular-source-architecture--bundling-pipeline)
+
 ## 1. Overview
 
 **shapez.io** is packaged as an Electron desktop application combining a Chromium web runtime with a Node.js desktop environment. In the vanilla release of shapez.io, the game engine operates exclusively in a single-player sandbox, and modding capabilities are separated from Steam networking.
