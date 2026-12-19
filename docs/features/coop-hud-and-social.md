@@ -1,5 +1,13 @@
 # Feature Guide: Co-op HUD & Social Features
 
+## Contents
+
+- [1. Overview](#1-overview)
+- [2. In-Game HUD Panel](#2-in-game-hud-panel)
+- [3. Live Teammate Cursors & Ghost Previews](#3-live-teammate-cursors--ghost-previews)
+- [4. Radar Map Pings](#4-radar-map-pings-p)
+- [5. In-Game Team Chat](#5-in-game-team-chat)
+
 ## 1. Overview
 
 Building massive factories in Co-op requires constant coordination and communication. The mod introduces a dedicated in-game **Co-op HUD**, real-time **ghost building previews**, **remote cursor rendering**, **off-screen tracking**, **radar pings**, and **in-game chat**.

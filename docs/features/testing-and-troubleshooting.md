@@ -1,5 +1,12 @@
 # Feature Guide: Testing, Tooling & Troubleshooting
 
+## Contents
+
+- [1. Single-PC Testing (Dual Windows)](#1-single-pc-testing-dual-windows)
+- [2. Automated Test Suite](#2-automated-test-suite)
+- [3. Installer CLI & Save Game Backups](#3-installer-cli--save-game-backups)
+- [4. Troubleshooting Common Issues](#4-troubleshooting-common-issues)
+
 ## 1. Single-PC Testing (Dual Windows)
 
 Developers can test Host and Client interactions side-by-side on a single computer without needing two Steam accounts or two PCs.
@@ -43,7 +50,7 @@ npm run build           # Assembles src/bridge/ and src/multiplayer/ into bundle
 
 # Run individual stages
 npm run check:syntax    # Validates syntax across all JS files
-npm run test:unit       # Runs 12 native unit test suites via node --test
+npm run test:unit       # Runs all native unit & guard test suites via node --test
 npm run test:e2e        # Runs the end-to-end Host <-> Client simulation
 ```
 
@@ -51,7 +58,7 @@ npm run test:e2e        # Runs the end-to-end Host <-> Client simulation
 Performs static AST syntax verification on all project scripts, source files, and test files using Node's native `vm.Script` compiler.
 
 ### 2.2 Unit Test Suites (`tests/*.test.js`)
-Powered by Node.js's native test runner (`node --test`), covering 70+ test assertions across 13 specialized suites:
+Powered by Node.js's native test runner (`node --test`). Every suite passes standalone and covers a focused subsystem:
 1. **`tests/asar-patcher.test.js`**:
    * Inspects `app.asar` byte offsets, Chromium Pickle headers, and JSON structure.
    * Confirms `index.js`, `steam.js`, and `preload.js` patch cleanly in-place.
@@ -96,6 +103,8 @@ Powered by Node.js's native test runner (`node --test`), covering 70+ test asser
    * Validates dynamic --ui-scale CSS calculations, .styledButton scoping in modals, flex wrapping, and height alignment.
 14. **`tests/draggable-ui.test.js`**:
     * Validates in-game HUD panel and modal dragging, event propagation isolation (canvas camera safety), interactive control exclusion, viewport boundary clamping, dynamic maxHeight adjustment, and coordinate persistence across world resyncs.
+15. **`tests/agent-docs.test.js`**:
+    * Enforces `AGENTS.md` size/line budgets, verifies every `.agents/skills/*/SKILL.md` is listed in `AGENTS.md` and meets frontmatter/hygiene budgets, validates relative links and `## Contents` TOCs across `docs/`, and unit-tests `scripts/link-skills.js` and `.claude/settings.json`.
 
 ### 2.3 End-to-End Simulation (`scripts/verify-mod.js`)
 * Spawns two isolated simulated processes (Host and Client).

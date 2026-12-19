@@ -11,6 +11,10 @@ obj/
 *.tmp
 *.bak
 *.log
+.pr_body.md
+
+# AI agent symlinks (generated locally by scripts/link-skills.js)
+.claude/skills
 
 # OS & IDE files
 .DS_Store

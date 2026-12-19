@@ -1,112 +1,87 @@
-# Agent & Contributor Guidelines (`AGENTS.md`)
+# AGENTS.md — shapez.io Steam Co-op Mod Operational Guide
 
-Welcome to the **shapez.io Steam Co-op Multiplayer Mod** codebase. This document outlines architectural invariants, testing protocols, and documentation freshness rules for AI coding agents (such as Antigravity, Cursor, Claude, and Copilot) and human contributors.
-
----
-
-## 1. Cardinal Rule: Keep Documentation Fresh
-
-Whenever you modify any subsystem in this repository, you **MUST** audit and update the corresponding documentation:
-
-* **Networking Changes** &rarr; Update [`docs/technical-design/networking-protocol.md`](docs/technical-design/networking-protocol.md) and [`README.md`](README.md).
-* **Process / IPC / Addon Changes** &rarr; Update [`docs/technical-design/architecture.md`](docs/technical-design/architecture.md).
-* **GameLogic Hooks / Action Types** &rarr; Update [`docs/technical-design/synchronization-engine.md`](docs/technical-design/synchronization-engine.md).
-* **Steamworks Features** &rarr; Update [`docs/features/steam-integration.md`](docs/features/steam-integration.md).
-* **HUD, Social & UI Controls** &rarr; Update [`docs/features/coop-hud-and-social.md`](docs/features/coop-hud-and-social.md).
-* **Scripts, Testing & Installer CLI** &rarr; Update [`docs/features/testing-and-troubleshooting.md`](docs/features/testing-and-troubleshooting.md), [`docs/README.md`](docs/README.md), and [`README.md`](README.md).
-
-> [!IMPORTANT]
-> **No Phantom Technologies**: Never allow documentation to describe removed, legacy, or speculative architectures (e.g. WebRTC or friend chat relays). The documentation must accurately reflect the executable reality in `src/`.
+> **Entry points**: This file is the root guide for all coding agents (Antigravity, Claude Code, Codex). Project skills live only in `.agents/skills/<name>/SKILL.md` (linked to git-ignored `.claude/skills` by `scripts/link-skills.js` via `.claude/settings.json` `SessionStart`). Never create `CLAUDE.md` or copy skills elsewhere. Keep this file **lean** (`tests/agent-docs.test.js` enforces ≤ 12 KB, ≤ 180 lines, ≤ 600 B/line): put subsystem invariants in `docs/` and task checklists in `.agents/skills/`.
 
 ---
 
-## 2. Architectural Boundaries & Invariants
+## 1. Quick Reference Commands
 
-### 2.1 Process Separation (Renderer vs. Main)
-* **Renderer Process (`src/multiplayer/`, compiled to `dist/steam_multiplayer.js`)**: Runs in Chromium sandbox.
-  * Intercepts `shapez.GameLogic` methods via `shapez.ModInterface`.
-  * Manages UI elements (`HUDMultiplayer`), cursors, and ghost building previews.
-  * **Rule**: Never require Node.js core modules (`net`, `fs`, `child_process`) directly inside the Renderer. All network I/O and Steam operations must route through `window.ipcRenderer`.
-* **Main Process (`src/bridge/`, compiled to `dist/steam_bridge.js`)**: Runs in Node.js runtime.
-  * Owns the TCP framing server (`net.Server`) and client sockets (`net.Socket`).
-  * Loads native C++ addons (`greenworks-win64.node` and `steam_p2p_win64.node`).
-  * Manages Steam lobby state, metadata windowing, and IPC dispatch to Renderer.
-
-### 2.2 Networking Invariants
-* **Primary Transport**: Native Steamworks P2P (`ISteamNetworking`) via `bin/steam_p2p_win64.node`.
-  * Channel 0: Reliable ordered (`k_EP2PSendReliable = 2`) for world dumps, gameplay actions, and hub sync.
-  * Channel 1: Unreliable low-latency (`k_EP2PSendUnreliable = 0`) for rapid cursor streaming.
-* **Secondary Transport**: Length-prefixed TCP sockets with 4-byte Big-Endian length headers.
-* **Zero Steam Chat Spam**: Never use `greenworks.sendFriendMessage` or user chat channels for signaling. Session discovery must use Steam Lobbies (`setLobbyData` / `requestLobbyData`) and Steam Rich Presence.
-
-### 2.3 Save Game Isolation Guarantee
-* **Never Overwrite Singleplayer Saves**: When a client joins a co-op session or requests a resync, never overwrite `currentRoot.savegame`.
-* Always allocate and isolate co-op states via `this.activeCoopSavegame` using `app.savegameMgr.createNewSavegame()`.
-
-### 2.4 Reentrancy & Echo Prevention
-* All remote action applications in `applyRemoteAction()` must be enclosed in `isApplyingRemote = true` try-finally blocks to avoid infinite broadcast loops.
-* `isInsidePlaceBuilding` must guard against spurious building deletions when placing a building on top of an existing one.
+- **Build bundles** (`dist/steam_bridge.js` & `dist/steam_multiplayer.js`): `npm run build`
+- **Build native Steam P2P addon** (`bin/steam_p2p_win64.node`, zero MSBuild deps): `npm run build:native`
+- **Full verification pipeline** (pretest bundle + native check -> syntax -> unit -> E2E): `npm test`
+  - Individual stages: `npm run check:syntax` · `npm run test:unit` (`node --test`) · `npm run test:e2e` (`scripts/verify-mod.js`)
+  - Single unit suite: `node --test tests/<suite>.test.js` (run `npm run build` first if `src/` changed)
+- **Installer & distribution package** (C# .NET Framework 4.8 via `csc.exe`):
+  - `npm run build-dist` (alias `npm run package`), then `node --test tests/dist-package.test.js tests/installer-cli.test.js`
+- **Local game installation & dual-window testing**:
+  - `npm run install-mod` · `npm run uninstall-mod` · `npm run backup-saves` · `npm run launch-client`
+- **Version bump** (syncs `package.json`, `constants.js`, `Program.cs`): `node scripts/get-next-version.js --apply`
+- **Link project skills for Claude Code**: `node scripts/link-skills.js`
 
 ---
 
-## 3. Mandatory Verification Workflow
+## 2. Architecture & Process Boundaries
 
-Before completing any task, opening a PR, or handing work back to the user, you **MUST** run the full test suite:
+Electron dual-process mod for shapez.io (v1.5.7) with a zero-dependency bundler (`scripts/build-bundle.js`), standalone PE64 native Steamworks P2P addon (`scripts/build-native-p2p.js`), and C# WinForms installer (`src/installer/Program.cs`). Full topology in [docs/technical-design/architecture.md](docs/technical-design/architecture.md).
 
-```powershell
-npm test
-```
-
-The automated pipeline executes three distinct stages:
-1. **`npm run check:syntax` (`scripts/check-syntax.js`)**:
-   * Validates static AST syntax on all JavaScript files using Node's `vm.Script`.
-2. **`npm run test:unit` (`node --test`)**:
-   * Executes 75+ unit tests across 14 test suites under `tests/`:
-     * `asar-patcher.test.js`: Pickle headers, binary offsets, unpacked native flags.
-     * `framing.test.js`: 4-byte BE TCP framing and packet fragmentation.
-     * `join-code.test.js`: Base64 Join Code parsing, fallback formats, HTML escaping.
-     * `network-resilience.test.js`: Malformed frames, buffer resilience, port auto-increment, and chaos testing (latency, jitter, packet loss).
-     * `blueprint-sync.test.js`: Intercepts `Blueprint.tryPlace`, suppresses replacement deletions, validates batch entity replication, and verifies host cost deduction.
-     * `savegame-isolation.test.js`: Verifies client savegame safety.
-     * `installer-cli.test.js`: Smoke tests CLI flags (`--help`, `--version`, `--backup`, `--check-update`).
-     * `dist-package.test.js`: Distribution package structure.
-     * `ghost-preview.test.js`: Rotated tile-space bounding boxes, blueprint caching, layer isolation.
-     * `ui-styles.test.js`: Dynamic --ui-scale scaling, .styledButton normalization, flex wrapping.
-     * `version-check.test.js`: Version comparison invariants, semver normalization, and file synchronization.
-     * `hub-sync.test.js`: Host-authoritative progression, prediction reconciliation, multiplier recalculation, and mutation twin verification.
-     * `world-check.test.js`: Spatial region FNV-1a checksums, drift detection grace periods, surgical auto-repair, and mutation twin desync detection.
-     * `draggable-ui.test.js`: In-game HUD and modal drag interactions, camera event isolation, interactive control exclusion, viewport clamping, and resync persistence.
-3. **`npm run test:e2e` (`scripts/verify-mod.js`)**:
-   * End-to-end simulated Host <-> Client handshake, chunked 48 KB world dump transfer, delta action synchronization, and native Steam P2P addon validation.
+- **Electron Main Process (`src/bridge/` -> `dist/steam_bridge.js`)**: Node.js runtime owning TCP framing (`tcp_transport.js`), native C++ addons (`steam_client.js`, `native_p2p.js`), zlib Steam Lobby metadata signaling (`lobby_channel.js`), rotating logs (`logger.js`), and `ipcMain.handle` dispatch (`ipc_handlers.js`), wired by thin orchestrator `index.js`.
+- **Preload Context Bridge (patched `preload.js`)**: Exposes `window.ipcRenderer` with listener cleanup (`on` returns unsubscribe).
+- **Chromium Renderer Process (`src/multiplayer/` -> `dist/steam_multiplayer.js`)**: Intercepts `shapez.GameLogic` via `shapez.ModInterface` (`sync/game_hooks.js`), applies remote actions (`sync/actions.js`), reconciles Hub progression (`sync/hub_sync.js`), runs spatial FNV-1a drift checks (`sync/world_check.js`), streams 48 KB world dumps (`sync/world_dump.js`), and renders the draggable HUD, modals, cursors, and ghost previews (`hud/`, `ui/`, `sync/cursors.js`).
+- **Standalone Installer (`src/installer/Program.cs`) & Patcher (`scripts/install-mod.js`)**: Binary in-place `app.asar` header patcher preserving `unpacked: true` flags and `app.asar.vanilla.bak` for clean rollback.
 
 ---
 
-## 4. Building Native Addons & Installer
+## 3. Universal Non-Negotiable Invariants
 
-* **Native P2P Addon (`bin/steam_p2p_win64.node`)**:
-  * Generated programmatically by [`scripts/build-native-p2p.js`](scripts/build-native-p2p.js) without external MSBuild/Visual Studio dependencies.
-  * Ignored by Git (`*.node`) and generated automatically on demand by `pretest`, `prepackage`, and installer scripts if not present on disk.
-  * Can be explicitly compiled using:
-    ```powershell
-    npm run build:native
-    ```
-* **C# Windows Installer (`src/installer/Program.cs`)**:
-  * Compiled via `scripts/build-dist.js` using `csc.exe` (.NET Framework 4.8).
-  * If updating installer GUI or CLI flags, test compilation and smoke tests via:
-    ```powershell
-    npm run build-dist
-    node --test tests/installer-cli.test.js
-    ```
+These apply everywhere; subsystem invariants live in `docs/` and `.agents/skills/`:
+
+1. **Strict process separation**: Never `require()` Node.js core modules (`net`, `fs`, `child_process`, `os`) inside `src/multiplayer/`. All network, filesystem, and Steam I/O routes through `window.ipcRenderer`.
+2. **Dual transport & zero Steam chat spam**: Primary transport is native Steamworks P2P (`ISteamNetworking`: Ch 0 reliable for state/actions, Ch 1 unreliable for cursors); secondary is 4-byte BE length-prefixed TCP. Never use `greenworks.sendFriendMessage` or Steam friend chat for signaling—use Steam Lobbies (`setLobbyData` / `requestLobbyData`) and Rich Presence only.
+3. **Save game isolation**: Never overwrite `currentRoot.savegame` when a Client joins or resyncs. Always isolate co-op state in `this.activeCoopSavegame` via `app.savegameMgr.createNewSavegame()`.
+4. **Reentrancy & echo prevention**: Every remote action in `applyRemoteAction()` runs inside `try { isApplyingRemote = true; ... } finally { isApplyingRemote = false; }`. `isInsidePlaceBuilding` guards against spurious `ACT_DELETE` packets during building or blueprint replacement.
+5. **Host-authoritative progression**: Host owns canonical Hub level, stored shapes, and upgrade tiers (`hub_sync.js`); Clients reconcile optimistic predictions against Host snapshots.
+6. **Version synchronization**: `package.json`, `src/multiplayer/constants.js` (`METADATA.version`), and `src/installer/Program.cs` (`GetEmbeddedModVersion`) stay strictly synchronized (`tests/version-check.test.js`).
+7. **Modularity & ratchet rule**: Target 150–350 lines/file; 500-line ceiling for new files. Never append new monolithic blocks to legacy large files—extract touched responsibilities (`codebase-modularity`).
+8. **Doc freshness & no phantom tech**: Update matching `docs/` pages in the same PR. Never describe removed or speculative architectures (e.g. WebRTC or Steam chat relays); docs must match executable reality in `src/`.
 
 ---
 
-## 5. Version Bumping & Synchronization
+## 4. Project Skills
 
-Automated release builds in GitHub Actions (`.github/workflows/release.yml`) use `scripts/get-next-version.js --apply` to automatically increment patch versions from git tags and synchronize all version references across the project.
+Read the matching `.agents/skills/<name>/SKILL.md` before starting that kind of work (kept in sync with `.agents/skills/` by `tests/agent-docs.test.js`):
 
-When manually bumping versions:
-- [ ] Run `node scripts/get-next-version.js --apply` (or update `package.json`)
-- [ ] `package.json` (`version`)
-- [ ] `src/multiplayer/constants.js` (`METADATA.version`)
-- [ ] `src/installer/Program.cs` (`GetEmbeddedModVersion` fallback return)
-- [ ] Run `npm test` to verify `tests/version-check.test.js` passes
+| Skill | Use when |
+| :--- | :--- |
+| `change-readiness` | Starting a GitHub issue, bug fix, feature, refactor, or ambiguous request before coding |
+| `verify-change` | Finishing any change: picks build, syntax, unit, E2E, and installer checks and walks the docs checklist |
+| `codebase-modularity` | Adding, refactoring, or reviewing code to enforce file size ceilings and process boundaries |
+| `open-pr` | Committing, pushing, opening/updating a PR, or resolving merge conflicts |
+| `sync-and-protocol` | Editing `src/bridge/`, `src/multiplayer/sync/`, transports, packets, GameLogic hooks, hub/world sync, or save loading |
+| `ui-and-hud` | Editing `src/multiplayer/hud/`, `src/multiplayer/ui/`, `cursors.js`, scaling, draggable UI, ghosts, or HTML escaping |
+| `installer-and-release` | Editing `src/installer/Program.cs`, ASAR patching, `build-dist.js`, `build-native-p2p.js`, or version bumping |
+
+---
+
+## 5. Documentation Map
+
+Full index in [docs/README.md](docs/README.md). Every doc under `docs/` has a `## Contents` TOC and documents systems & invariants, not fragile line-by-line inventories.
+
+| Area you are touching | Read first |
+| :--- | :--- |
+| Process model, IPC, ASAR patching, native P2P addon | [docs/technical-design/architecture.md](docs/technical-design/architecture.md) |
+| TCP framing, Steam P2P, lobby signaling, packet schemas | [docs/technical-design/networking-protocol.md](docs/technical-design/networking-protocol.md) |
+| GameLogic hooks, delta actions, Hub sync, world checks, saves | [docs/technical-design/synchronization-engine.md](docs/technical-design/synchronization-engine.md) |
+| Steam lobbies, friends list, overlay invites, offline fallback | [docs/features/steam-integration.md](docs/features/steam-integration.md) |
+| Draggable HUD, cursors, ghost previews, pings, team chat | [docs/features/coop-hud-and-social.md](docs/features/coop-hud-and-social.md) |
+| Dual-window testing, test pipeline, installer CLI, troubleshooting | [docs/features/testing-and-troubleshooting.md](docs/features/testing-and-troubleshooting.md) |
+
+---
+
+## 6. Working Rules & PR Governance
+
+- **Fetch first**: Base branches on `origin/master` (`git fetch origin`). CI runs `Build & Test (Windows)` (`.github/workflows/ci.yml`).
+- **Reproduce & test the adversary**: Write a failing `node --test` unit test before fixing a bug. For sync or protocol bugs, include a mutation twin or chaos test proving silent desync is caught.
+- **Keep checks and docs current**: Run `npm test` before finishing any task or opening a PR. Never hardcode exact test counts in prose.
+- **Where to record new invariants**: Put subsystem invariants in `docs/technical-design/` or `docs/features/` (and recurring agent pitfalls in `.agents/skills/<name>/SKILL.md`). Only add to `AGENTS.md` §3 if it applies to every task across the repo.
+- **PowerShell `gh` rule (NEVER inline `--body`)**: PowerShell corrupts backticks and `$vars`. Always write PR/issue bodies to `.pr_body.md`, pass `--body-file .pr_body.md`, and delete the file immediately.
+- **Never commit generated output**: `dist/`, `bin/`, `*.node`, `.claude/skills`, `.pr_body.md`.

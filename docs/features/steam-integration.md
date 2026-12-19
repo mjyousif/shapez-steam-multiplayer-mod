@@ -1,5 +1,11 @@
 # Feature Guide: Steamworks Integration
 
+## Contents
+
+- [1. Overview](#1-overview)
+- [2. Key Steam Features](#2-key-steam-features)
+- [3. Fallback Mode (Offline & LAN)](#3-fallback-mode-offline--lan)
+
 ## 1. Overview
 
 The mod integrates directly with Valve's **Steamworks SDK** via **Greenworks** and a custom native PE64 **`ISteamNetworking`** Node addon (`bin/steam_p2p_win64.node`), providing native Steam multiplayer features without requiring external accounts, servers, or registration.

@@ -1,5 +1,14 @@
 # Technical Design: Networking Protocol & Transports
 
+## Contents
+
+- [1. Overview](#1-overview)
+- [2. Transport Layer Details](#2-transport-layer-details)
+- [3. Bidirectional Chunked Transfer Protocol](#3-bidirectional-chunked-transfer-protocol)
+- [4. Protocol Versioning & Handshake](#4-protocol-versioning--handshake)
+- [5. Packet Schema Reference](#5-packet-schema-reference)
+- [6. Session Codes & Addressing](#6-session-codes--addressing)
+
 ## 1. Overview
 
 The Co-op Multiplayer Mod features a **dual-transport networking engine** designed to provide instant connections regardless of network environment:
